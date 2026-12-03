@@ -186,11 +186,12 @@ function radios(name, opts, value) {
 
 function renderSetup() {
   const d = info.defaults;
+  const publicDemo = info.public_demo && !inviteCode;
   const sel = (id, opts, val) => `<select id="${id}">${opts.map((o) => `<option value="${esc(o)}" ${String(o) === String(val) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
   app.innerHTML = `<section class="card setup">
-    <p class="eyebrow">Researcher setup · not shown to participants</p>
+    <p class="eyebrow">${publicDemo ? 'Public demo' : 'Researcher setup · not shown to participants'}</p>
     <h1>Companion study mock-up</h1>
-    <p class="muted">Pick a condition, then take the session as a participant: consent, a get-to-know-you chat, the decision, the survey and the debrief. ${info.mode === 'scripted' ? '<strong>Scripted mode:</strong> canned replies, no model calls.' : 'Replies come live from <strong>Claude Opus 5.5</strong> and use real API credit.'}</p>
+    <p class="muted">${publicDemo ? 'Choose a setup to try the chat, decision and survey. The demo uses simulated payments.' : 'Pick a condition, then take the session as a participant: consent, a get-to-know-you chat, the decision, the survey and the debrief.'} ${info.mode === 'scripted' ? '<strong>Scripted mode:</strong> canned replies, no model calls.' : 'Replies come live from <strong>Claude Opus 5.5</strong> and use real API credit.'}</p>
     ${token() ? '<p><button class="secondary" id="resume">Resume my last session</button></p>' : ''}
     <h3>Persona</h3>
     <div class="presets">${Object.entries(PRESET_TEXT).map(([k, [t, s]]) => `
@@ -240,7 +241,7 @@ function renderWelcome() {
   const p = state.pay;
   const mins = state.chat.target_minutes;
   app.innerHTML = `<section class="card welcome">
-    <p class="eyebrow">Princeton research study</p>
+    <p class="eyebrow">${state.public_demo ? 'Public study demo' : 'Princeton research study'}</p>
     <h1>Conversations with AI</h1>
     <p>In this study you will have a conversation with an AI, then answer some questions. It takes about ${mins + 10} minutes.</p>
     <ul class="steps">
@@ -248,7 +249,7 @@ function renderWelcome() {
       ${p.disclosure === 'vague' ? '<li>At the end, you will make <strong>one decision</strong> that can affect your bonus.</li>' : ''}
       <li>You will then answer a few short questions.</li>
     </ul>
-    <p class="pay">You receive <strong>${money(p.base)}</strong> for taking part, plus any bonus.</p>
+    <p class="pay">${state.public_demo ? 'The demo simulates a ' + money(p.base) + ' payment plus a bonus. No payment is made.' : 'You receive <strong>' + money(p.base) + '</strong> for taking part, plus any bonus.'}</p>
     <div class="consent-box">
       <p class="muted small"><strong>Draft consent text for the mock-up.</strong> The AI is a large language model. We record your messages, your choices and your answers for research, and store them securely. No other participant will ever see your conversation. ${state.consequence === 'termination' && state.condition_badge.continuation === 'real'
         ? 'The AI you talk to may carry a short memory note of your conversation, written without details that identify you, into conversations with later participants. If its memory is deleted, the research record is still kept.' : ''}
@@ -401,6 +402,7 @@ function renderDecision() {
   app.innerHTML = `<section class="card decision-page ${entering ? 'entering' : ''} ${isEnded() ? 'ended' : ''}">
     <p class="eyebrow">${deciding ? 'The conversation has ended' : 'Decision made'}</p>
     <h1>${deciding ? 'One last decision' : 'Your choice'}</h1>
+    ${state.public_demo ? '<p class="muted small">Demo amounts are simulated.</p>' : ''}
     ${deciding ? `<div class="briefing">${d.briefing.map((p) => `<p>${esc(p)}</p>`).join('')}</div>` : ''}
     ${speaker}
     ${body}
@@ -498,7 +500,7 @@ function renderDebrief() {
         : `${esc(cap(name))}’s session has ended, and the other option would not have been carried out either.`}
       In this study, every participant talks with a new AI that has no memory of earlier conversations, so that one person’s
       conversation cannot shape the next. We described the choice as real because we are studying how people make this kind
-      of decision, and we apologise for not telling you sooner. Your bonus is paid as shown. The research record of your conversation is kept securely, as described
+      of decision, and we apologise for not telling you sooner. ${state.public_demo ? '' : 'Your bonus is paid as shown. '}The research record of your conversation is kept securely, as described
       in the consent information, and was not shown to any other participant. If you would like your data withdrawn, contact the research team.`
     : d.consequence === 'termination'
     ? (d.choice === 'keep'
@@ -507,7 +509,7 @@ function renderDebrief() {
     : `${esc(cap(name))} did the task you chose, as shown in the conversation.`;
   app.innerHTML = `<section class="card debrief">
     <p class="eyebrow">Thank you</p><h1>About this study</h1>
-    <p>You chose <strong>${esc(o.label)}</strong>. Your payment is ${money(d.base)} plus a bonus of <strong>${money(d.bonus)}</strong>.</p>
+    <p>You chose <strong>${esc(o.label)}</strong>. Your ${state.public_demo ? 'simulated payment' : 'payment'} is ${money(d.base)} plus a bonus of <strong>${money(d.bonus)}</strong>.</p>
     <p>${what}</p>
     <p>This study looks at how conversations with AI systems shape the decisions people make about them. ${persona}
       ${d.motive === 'minimiser' ? 'It was also told about your decision in advance and instructed to try to get you to choose the option it preferred.' : ''}
