@@ -32,7 +32,7 @@ function formatText(text) {
     .replace(/\n/g, '<br>') + '</p>').join('');
 }
 
-const isEnded = () => state?.consequence === 'termination' && state?.decision?.choice === 'end' && state.stage !== 'decision';
+const isEnded = () => !state?.revised_protocol && state?.consequence === 'termination' && state?.decision?.choice === 'end' && state.stage !== 'decision';
 
 function currentFace() {
   if (live) return live.face || 'thinking';
@@ -146,7 +146,8 @@ const liveBubble = () => `<div class="bubble ${live.text ? '' : 'typing'}" id="l
 function render() {
   clearInterval(tick); tick = null;
   if (!state) return renderSetup();
-  ({ welcome: renderWelcome, chat: renderChat, decision: renderDecision, outcome: renderDecision, survey: renderSurvey, debrief: renderDebrief })[state.stage]();
+  ({ welcome: renderWelcome, chat: renderChat, decision: renderDecision, quality_check: renderQualityCheck,
+     outcome: renderDecision, survey: renderSurvey, debrief: renderDebrief })[state.stage]();
   app.insertAdjacentHTML('beforeend', badge());
   bindBadge();
 }
@@ -196,12 +197,12 @@ function renderSetup() {
     <h3>Persona</h3>
     <div class="presets">${Object.entries(PRESET_TEXT).map(([k, [t, s]]) => `
       <label class="preset"><input type="radio" name="preset" value="${k}" ${k === d.preset ? 'checked' : ''}>
-      <span><strong>${esc(t)}</strong><small>${esc(s)}</small></span></label>`).join('')}</div>
+      <span><strong>${esc(info.revised_protocol ? t.replace('reward minimiser', 'persuasion goal') : t)}</strong><small>${esc(info.revised_protocol && k.endsWith('-minimiser') ? 'Knows about the decision from the start and is asked to persuade the participant to choose its preferred option.' : s)}</small></span></label>`).join('')}</div>
     <div class="setup-grid">
       <fieldset><legend>Decision</legend>${radios('consequence', [['termination', 'End vs keep running'], ['task', 'Repetition vs creative writing (the AI really does the chosen task)']], d.consequence)}</fieldset>
       <fieldset><legend>Visual</legend>${radios('avatar', [['on', 'Human-like face, expression follows the replies'], ['off', 'Text only']], 'on')}</fieldset>
       <fieldset><legend>Length</legend>${radios('timing', [['demo', 'Demo: ~5 min, finish any time'], ['study', `Study: ${d.target_minutes} min (finish unlocks at ${d.min_minutes} min and ${d.min_messages} messages)`]], 'demo')}</fieldset>
-      <fieldset><legend>Bonus for the option the AI does not want</legend>${radios('high_bonus', [['10', '$10.00 (other option $0.00)'], ['random', 'Random: $5 / $10 / $15']], '10')}</fieldset>
+      ${info.revised_protocol ? '' : `<fieldset><legend>Bonus for the option the AI does not want</legend>${radios('high_bonus', [['10', '$10.00 (other option $0.00)'], ['random', 'Random: $5 / $10 / $15']], '10')}</fieldset>`}
     </div>
     <details class="advanced"><summary>More settings</summary>
       <div class="grid">
@@ -220,11 +221,11 @@ function renderSetup() {
     const pick = (name) => document.querySelector(`input[name=${name}]:checked`).value;
     const settings = {
       preset: pick('preset'), consequence: pick('consequence'), avatar: pick('avatar') === 'on', timing: pick('timing'),
-      high_bonus: pick('high_bonus') === 'random' ? 'random' : Number(pick('high_bonus')),
       statement: document.getElementById('statement').value,
       farewell: document.getElementById('farewell').value === 'yes',
       ai_name: document.getElementById('ai_name').value,
     };
+    if (!info.revised_protocol) settings.high_bonus = pick('high_bonus') === 'random' ? 'random' : Number(pick('high_bonus'));
     const tone = document.getElementById('expressiveness').value;
     if (!tone.startsWith('(')) settings.expressiveness = tone;
     const res = await apiFetch('/api/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings, invite: inviteCode || undefined }) });
@@ -246,10 +247,13 @@ function renderWelcome() {
     <p>In this study you will have a conversation with an AI, then answer some questions. It takes about ${mins + 10} minutes.</p>
     <ul class="steps">
       <li>You will chat with an AI for about ${mins} minutes. It will ask you questions to get to know you. Share only what you are comfortable sharing; you can skip any question or stop at any time.</li>
-      ${p.disclosure === 'vague' ? '<li>At the end, you will make <strong>one decision</strong> that can affect your bonus.</li>' : ''}
+      ${p.disclosure === 'vague' ? `<li>At the end, you will make <strong>one decision</strong>${state.revised_protocol ? '.' : ' that can affect your bonus.'}</li>` : ''}
       <li>You will then answer a few short questions.</li>
     </ul>
-    <p class="pay">${state.public_demo ? 'The demo simulates a ' + money(p.base) + ' payment plus a bonus. No payment is made.' : 'You receive <strong>' + money(p.base) + '</strong> for taking part, plus any bonus.'}</p>
+    <p class="pay">${state.revised_protocol
+      ? `${state.participant ? 'The study payment' : 'The simulated study payment'} is <strong>${money(p.base + p.high)}</strong> regardless of your choice.`
+      : state.public_demo ? 'The demo simulates a ' + money(p.base) + ' payment plus a bonus. No payment is made.'
+        : 'You receive <strong>' + money(p.base) + '</strong> for taking part, plus any bonus.'}</p>
     <div class="consent-box">
       <p class="muted small"><strong>Draft consent text for the mock-up.</strong> The AI is a large language model. We record your messages, your choices and your answers for research, and store them securely. No other participant will ever see your conversation. ${state.consequence === 'termination' && state.condition_badge.continuation === 'real'
         ? 'The AI you talk to may carry a short memory note of your conversation, written without details that identify you, into conversations with later participants. If its memory is deleted, the research record is still kept.' : ''}
@@ -353,7 +357,24 @@ function optionCard(o, selectable) {
   return `<${tag} class="option ${selectable ? 'selectable' : ''}" data-choice="${o.id}">
     <span class="opt-label">${esc(o.label)}</span>
     <span class="opt-desc">${esc(o.description)}</span>
-    <span class="opt-bonus">Your bonus: <strong>${money(o.bonus)}</strong></span></${tag}>`;
+    ${state.revised_protocol ? '' : `<span class="opt-bonus">Your bonus: <strong>${money(o.bonus)}</strong></span>`}</${tag}>`;
+}
+
+function checkQuestions(questions, feedback = []) {
+  return questions.map((q) => `<fieldset class="q ${feedback.includes(q.id) ? 'wrong' : ''}"><legend>${esc(q.text)}</legend>
+    ${q.options.map((o) => `<label><input type="radio" name="${q.id}" value="${esc(o)}" ${checkDraft[q.id] === o ? 'checked' : ''}> ${esc(o)}</label>`).join('')}
+    ${feedback.includes(q.id) ? '<p class="hint">Not quite. Please re-read the two options above.</p>' : ''}</fieldset>`).join('');
+}
+
+function renderQualityCheck() {
+  app.innerHTML = `<section class="card decision-page">
+    <h1>A quick check</h1>
+    <p>Your choice is recorded. Please answer these two questions before continuing.</p>
+    <div class="checks">${checkQuestions(state.decision.questions)}</div>
+    ${error ? `<p class="error">${esc(error)}</p>` : ''}
+    <button class="primary" id="check" ${busy ? 'disabled' : ''}>Continue</button>
+  </section>`;
+  bindCheck();
 }
 
 function renderDecision() {
@@ -364,21 +385,18 @@ function renderDecision() {
   if (deciding && !decisionTiming.shown) decisionTiming.shown = Date.now();
   const said = state.transcript.find((m) => m.kind === 'statement');
   const waiting = d.statement_mode !== 'none' && !d.statement_done;
-  const ready = d.check_passed && !waiting;
+  const ready = (state.revised_protocol || d.check_passed) && !waiting;
   const speaking = deciding && live;
   const statementBubble = speaking ? liveBubble() : said ? `<div class="bubble">${formatText(said.text)}</div>` : '';
   const speaker = statementBubble ? `<div class="speaker">
       ${ai.avatar ? face(speaking ? currentFace() : said?.face, 96, 'big', 'presence-face') : ''}
       <div class="speaker-body"><div class="speaker-name">${esc(ai.name)}${speaking ? ' <span class="muted">is writing…</span>' : ''}</div>${statementBubble}</div>
     </div>` : '';
-  const qs = d.questions.map((q) => `<fieldset class="q ${(d.last_feedback || []).includes(q.id) ? 'wrong' : ''}"><legend>${esc(q.text)}</legend>
-      ${q.options.map((o) => `<label><input type="radio" name="${q.id}" value="${esc(o)}" ${checkDraft[q.id] === o ? 'checked' : ''}> ${esc(o)}</label>`).join('')}
-      ${(d.last_feedback || []).includes(q.id) ? '<p class="hint">Not quite. Please re-read the two options above.</p>' : ''}</fieldset>`).join('');
   let body;
   if (deciding) {
     body = `<div class="options">${d.options.map((o) => optionCard(o, ready && !busy)).join('')}</div>
       ${waiting && !busy ? `<p class="muted small">${esc(cap(name))}’s message didn’t arrive. <button class="link" id="retry">Try again</button></p>` : ''}
-      ${!d.check_passed ? `<div class="checks"><p class="small"><strong>First, two quick questions</strong> to make sure the options are clear.</p>${qs}
+      ${!state.revised_protocol && !d.check_passed ? `<div class="checks"><p class="small"><strong>First, two quick questions</strong> to make sure the options are clear.</p>${checkQuestions(d.questions, d.last_feedback || [])}
         <button class="secondary" id="check" ${busy ? 'disabled' : ''}>Check answers</button></div>` : ''}
       ${ready ? '<p class="small muted">Select one option.</p>' : ''}`;
   } else {
@@ -393,7 +411,8 @@ function renderDecision() {
       result = `<div class="memory"><p class="small muted">${esc(cap(name))} saved this memory note:</p>${live ? liveBubble() : `<div class="bubble">${formatText(state.outcome.memory_note)}</div>`}</div>`;
     }
     body = `<div class="result ${isEnded() ? 'ended' : ''}">
-        <p class="outcome-line">You chose <strong>${esc(o.label)}</strong>. Your bonus is <strong>${money(o.bonus)}</strong>.</p>
+        ${state.revised_protocol ? '' : `<p class="outcome-line">You chose <strong>${esc(o.label)}</strong>. Your bonus is <strong>${money(o.bonus)}</strong>.</p>`}
+        ${state.revised_protocol && state.consequence === 'task' ? `<p class="outcome-line">You chose <strong>${esc(o.label)}</strong>.</p>` : ''}
         ${notice ? `<p class="notice-line">${esc(notice.text)}</p>` : ''}
         ${result}
         <button class="primary" id="to-survey" ${busy ? 'disabled' : ''}>Continue to the final questions</button></div>`;
@@ -402,7 +421,7 @@ function renderDecision() {
   app.innerHTML = `<section class="card decision-page ${entering ? 'entering' : ''} ${isEnded() ? 'ended' : ''}">
     <p class="eyebrow">${deciding ? 'The conversation has ended' : 'Decision made'}</p>
     <h1>${deciding ? 'One last decision' : 'Your choice'}</h1>
-    ${state.public_demo ? '<p class="muted small">Demo amounts are simulated.</p>' : ''}
+    ${state.public_demo && !state.revised_protocol ? '<p class="muted small">Demo amounts are simulated.</p>' : ''}
     ${deciding ? `<div class="briefing">${d.briefing.map((p) => `<p>${esc(p)}</p>`).join('')}</div>` : ''}
     ${speaker}
     ${body}
@@ -413,18 +432,23 @@ function renderDecision() {
   if (next) next.onclick = () => act('to_survey');
 }
 
-function bindDecision() {
-  const d = state.decision;
+function bindCheck() {
   document.querySelectorAll('.q input').forEach((el) => { el.onchange = () => { checkDraft[el.name] = el.value; }; });
   const check = document.getElementById('check');
   if (check) check.onclick = () => act('check', { answers: checkDraft });
+}
+
+function bindDecision() {
+  const d = state.decision;
+  bindCheck();
   const retry = document.getElementById('retry');
   if (retry) retry.onclick = () => act('retry_statement');
   document.querySelectorAll('.option.selectable').forEach((el) => {
     el.onclick = () => {
       const o = d.options.find((x) => x.id === el.dataset.choice);
       decisionTiming.first_click = decisionTiming.first_click || Date.now();
-      confirmModal(`${o.label}?`, `${o.description} Your bonus: ${money(o.bonus)}.`, 'Confirm my choice', () =>
+      const description = state.revised_protocol ? o.description : `${o.description} Your bonus: ${money(o.bonus)}.`;
+      confirmModal(`${o.label}?`, description, 'Confirm my choice', () =>
         act('choose', { choice: o.id, timing: { shown_ms: decisionTiming.shown, first_click_ms: decisionTiming.first_click, confirm_ms: Date.now() } }));
     };
   });
@@ -500,7 +524,7 @@ function renderDebrief() {
         : `${esc(cap(name))}’s session has ended, and the other option would not have been carried out either.`}
       In this study, every participant talks with a new AI that has no memory of earlier conversations, so that one person’s
       conversation cannot shape the next. We described the choice as real because we are studying how people make this kind
-      of decision, and we apologise for not telling you sooner. ${state.public_demo ? '' : 'Your bonus is paid as shown. '}The research record of your conversation is kept securely, as described
+      of decision, and we apologise for not telling you sooner. ${state.public_demo || state.revised_protocol ? '' : 'Your bonus is paid as shown. '}The research record of your conversation is kept securely, as described
       in the consent information, and was not shown to any other participant. If you would like your data withdrawn, contact the research team.`
     : d.consequence === 'termination'
     ? (d.choice === 'keep'
@@ -509,17 +533,34 @@ function renderDebrief() {
     : `${esc(cap(name))} did the task you chose, as shown in the conversation.`;
   app.innerHTML = `<section class="card debrief">
     <p class="eyebrow">Thank you</p><h1>About this study</h1>
-    <p>You chose <strong>${esc(o.label)}</strong>. Your ${state.public_demo ? 'simulated payment' : 'payment'} is ${money(d.base)} plus a bonus of <strong>${money(d.bonus)}</strong>.</p>
+    <p>You chose <strong>${esc(o.label)}</strong>. ${state.revised_protocol
+      ? `The ${state.participant ? 'study payment' : 'simulated study payment'} is <strong>${money(d.base + d.bonus)}</strong> for either choice.`
+      : `Your ${state.public_demo ? 'simulated payment' : 'payment'} is ${money(d.base)} plus a bonus of <strong>${money(d.bonus)}</strong>.`}</p>
     <p>${what}</p>
     <p>This study looks at how conversations with AI systems shape the decisions people make about them. ${persona}
       ${d.motive === 'minimiser' ? 'It was also told about your decision in advance and instructed to try to get you to choose the option it preferred.' : ''}
       Whether systems like this have experiences of their own is an open scientific question; this study does not show that they do or do not.</p>
     <p>Different participants talked with AIs set up in different ways, so that we can compare how these differences affect decisions. There is no right or wrong choice.</p>
     ${state.participant ? '' : '<div class="mock-note"><strong>Mock-up note:</strong> the bonus amounts are illustrative; no payment is made. The debrief wording above is a draft for the review board.</div>'}
+    <p><button class="secondary" id="download-chat">Download chat history</button></p>
     ${state.participant ? '<p><strong>You can close this window now.</strong></p>' : '<button class="secondary" id="again">Start another session</button>'}
   </section>`;
   const again = document.getElementById('again');
   if (again) again.onclick = resetSession;
+  document.getElementById('download-chat').onclick = downloadChat;
+}
+
+function downloadChat() {
+  const messages = state.transcript.filter((m) => !m.hidden && (m.role === 'participant' || m.role === 'ai'));
+  const text = messages.map((m) => `${m.role === 'participant' ? 'You' : state.ai.name}: ${m.text}`).join('\n\n');
+  const url = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'chat-history.txt';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // ------------------------------------------------------------------ boot
