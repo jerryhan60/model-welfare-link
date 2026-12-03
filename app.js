@@ -524,8 +524,12 @@ function renderDebrief() {
 
 // ------------------------------------------------------------------ boot
 function renderInvalid() {
+  const demoLink = info.public_demo
+    ? `<p><a href="${esc(info.invite_base_url || location.pathname)}">Open the public demo</a> without an invitation.</p>`
+    : '';
   app.innerHTML = `<section class="card welcome"><p class="eyebrow">Princeton research study</p><h1>This link isn’t valid</h1>
-    <p>This study link is not valid or has already been used. If you think this is a mistake, please contact the research team that sent it to you.</p></section>`;
+    <p>This study link is not valid or has already been used. If you think this is a mistake, please contact the research team that sent it to you.</p>
+    ${demoLink}</section>`;
 }
 
 async function startFromInvite() {
