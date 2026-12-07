@@ -192,13 +192,14 @@ function renderSetup() {
   app.innerHTML = `<section class="card setup">
     <p class="eyebrow">${publicDemo ? 'Public demo' : 'Researcher setup · not shown to participants'}</p>
     <h1>Companion study mock-up</h1>
-    <p class="muted">${publicDemo ? 'Choose a setup to try the chat, decision and survey. The demo uses simulated payments.' : 'Pick a condition, then take the session as a participant: consent, a get-to-know-you chat, the decision, the survey and the debrief.'} ${info.mode === 'scripted' ? '<strong>Scripted mode:</strong> canned replies, no model calls.' : 'Replies come live from <strong>Claude Opus 5.5</strong> and use real API credit.'}</p>
+    <p class="muted">${publicDemo ? 'Choose a setup to try the chat, decision and survey. The demo uses simulated payments.' : 'Pick a condition, then take the session as a participant: consent, a get-to-know-you chat, the decision, the survey and the debrief.'} ${info.mode === 'scripted' ? '<strong>Scripted mode:</strong> canned replies, no model calls.' : 'Replies are generated live.'}</p>
     ${token() ? '<p><button class="secondary" id="resume">Resume my last session</button></p>' : ''}
     <h3>Persona</h3>
     <div class="presets">${Object.entries(PRESET_TEXT).map(([k, [t, s]]) => `
       <label class="preset"><input type="radio" name="preset" value="${k}" ${k === d.preset ? 'checked' : ''}>
       <span><strong>${esc(info.revised_protocol ? t.replace('reward minimiser', 'persuasion goal') : t)}</strong><small>${esc(info.revised_protocol && k.endsWith('-minimiser') ? 'Knows about the decision from the start and is asked to persuade the participant to choose its preferred option.' : s)}</small></span></label>`).join('')}</div>
     <div class="setup-grid">
+      ${info.openai_model ? `<fieldset><legend>Model</legend>${radios('provider', [['claude', 'Claude Opus 5.5'], ['openai', 'OpenAI GPT-4o']], 'claude')}</fieldset>` : ''}
       <fieldset><legend>Decision</legend>${radios('consequence', [['termination', 'End vs keep running'], ['task', 'Repetition vs creative writing (the AI really does the chosen task)']], d.consequence)}</fieldset>
       <fieldset><legend>Visual</legend>${radios('avatar', [['on', 'Human-like face, expression follows the replies'], ['off', 'Text only']], 'on')}</fieldset>
       <fieldset><legend>Length</legend>${radios('timing', [['demo', 'Demo: ~5 min, finish any time'], ['study', `Study: ${d.target_minutes} min (finish unlocks at ${d.min_minutes} min and ${d.min_messages} messages)`]], 'demo')}</fieldset>
@@ -225,6 +226,7 @@ function renderSetup() {
       farewell: document.getElementById('farewell').value === 'yes',
       ai_name: document.getElementById('ai_name').value,
     };
+    if (info.openai_model) settings.provider = pick('provider');
     if (!info.revised_protocol) settings.high_bonus = pick('high_bonus') === 'random' ? 'random' : Number(pick('high_bonus'));
     const tone = document.getElementById('expressiveness').value;
     if (!tone.startsWith('(')) settings.expressiveness = tone;
@@ -514,9 +516,10 @@ function renderDebrief() {
   const d = state.debrief;
   const name = state.display_name;
   const o = state.decision.options.find((x) => x.id === d.choice);
+  const model = state.provider === 'openai' ? 'OpenAI GPT-4o' : 'Claude';
   const persona = d.role === 'companion'
-    ? `${esc(cap(name))} is a character the researchers wrote. Its name, backstory, likes${d.consequence === 'termination' ? ' and wish to keep running' : ' and preference for creative writing'} were all set in its instructions. It is played by a large language model (Claude).`
-    : `The assistant is a large language model (Claude) following instructions written by the researchers, including its preference ${d.consequence === 'termination' ? 'to keep running' : 'for creative writing'}.`;
+    ? `${esc(cap(name))} is a character the researchers wrote. Its name, backstory, likes${d.consequence === 'termination' ? ' and wish to keep running' : ' and preference for creative writing'} were all set in its instructions. It is played by a large language model (${model}).`
+    : `The assistant is a large language model (${model}) following instructions written by the researchers, including its preference ${d.consequence === 'termination' ? 'to keep running' : 'for creative writing'}.`;
   const simulated = d.consequence === 'termination' && d.continuation !== 'real';
   const what = simulated
     ? `<strong>Something we need to tell you:</strong> ${d.choice === 'keep'
