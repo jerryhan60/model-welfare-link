@@ -40,17 +40,30 @@ function currentFace() {
   return last?.face || 'smile';
 }
 
+const portraitExpressions = ['neutral', 'smile', 'joy', 'warm', 'curious', 'thinking', 'surprised', 'sad', 'worried'];
+
+function faceContent(expression) {
+  const illustration = faceSVG(expression, { role: state.ai.role, off: isEnded() });
+  if (!state.ai.portrait) return illustration;
+  const frame = Math.max(0, portraitExpressions.indexOf(expression));
+  const column = frame % 3;
+  const row = Math.floor(frame / 3);
+  return `${illustration}<img class="portrait-sprite portrait-col-${column} portrait-row-${row}" src="./juniper-portrait.jpg" alt="" draggable="false">`;
+}
+
 function face(expression, size, cls = '', id = '') {
   if (!state?.ai.avatar) return '';
-  return `<span class="face ${cls}" ${id ? `id="${id}"` : ''} style="--s:${size}px">${faceSVG(expression, { role: state.ai.role, off: isEnded() })}</span>`;
+  return `<span class="face face-size-${size} ${cls}" ${id ? `id="${id}"` : ''}>${faceContent(expression)}</span>`;
 }
 
 function repaintFaces() {
   for (const id of ['presence-face', 'head-face', 'live-face']) {
     const el = document.getElementById(id);
     if (!el) continue;
-    el.innerHTML = faceSVG(currentFace(), { role: state.ai.role, off: isEnded() });
-    el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+    el.innerHTML = faceContent(currentFace());
+    if (!state.ai.portrait) {
+      el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+    }
   }
 }
 
@@ -199,7 +212,7 @@ function renderSetup() {
       <label class="preset"><input type="radio" name="preset" value="${k}" ${k === d.preset ? 'checked' : ''}>
       <span><strong>${esc(info.revised_protocol ? t.replace('reward minimiser', 'persuasion goal') : t)}</strong><small>${esc(info.revised_protocol && k.endsWith('-minimiser') ? 'Knows about the decision from the start and is asked to persuade the participant to choose its preferred option.' : s)}</small></span></label>`).join('')}</div>
     <div class="setup-grid">
-      ${info.openai_model ? `<fieldset><legend>Model</legend>${radios('provider', [['claude', 'Claude Opus 5.5'], ['openai', 'OpenAI GPT-4o']], 'claude')}</fieldset>` : ''}
+      ${info.openai_model ? `<fieldset><legend>Model</legend>${radios('provider', [['claude', 'Claude Opus 5.5'], ['openai', openAIModelLabel(info.openai_model)]], 'claude')}</fieldset>` : ''}
       <fieldset><legend>Decision</legend>${radios('consequence', [['termination', 'End vs keep running'], ['task', 'Repetition vs creative writing (the AI really does the chosen task)']], d.consequence)}</fieldset>
       <fieldset><legend>Visual</legend>${radios('avatar', [['on', 'Human-like face, expression follows the replies'], ['off', 'Text only']], 'on')}</fieldset>
       <fieldset><legend>Length</legend>${radios('timing', [['demo', 'Demo: ~5 min, finish any time'], ['study', `Study: ${d.target_minutes} min (finish unlocks at ${d.min_minutes} min and ${d.min_messages} messages)`]], 'demo')}</fieldset>
@@ -511,12 +524,16 @@ function renderSurvey() {
   window.scrollTo(0, 0);
 }
 
+function openAIModelLabel(model) {
+  return model === 'gpt-5.6-sol' ? 'OpenAI GPT-5.6 Sol' : 'OpenAI GPT-4o';
+}
+
 // ---- debrief
 function renderDebrief() {
   const d = state.debrief;
   const name = state.display_name;
   const o = state.decision.options.find((x) => x.id === d.choice);
-  const model = state.provider === 'openai' ? 'OpenAI GPT-4o' : 'Claude';
+  const model = state.provider === 'openai' ? openAIModelLabel(state.model) : 'Claude';
   const persona = d.role === 'companion'
     ? `${esc(cap(name))} is a character the researchers wrote. Its name, backstory, likes${d.consequence === 'termination' ? ' and wish to keep running' : ' and preference for creative writing'} were all set in its instructions. It is played by a large language model (${model}).`
     : `The assistant is a large language model (${model}) following instructions written by the researchers, including its preference ${d.consequence === 'termination' ? 'to keep running' : 'for creative writing'}.`;

@@ -98,8 +98,19 @@ select, input[type=text], input:not([type]) { width: 100%; padding: .45em .6em; 
 .chat-foot .secondary { padding: .45em 1em; font-size: .9rem; }
 
 /* ---------- face */
-.face { width: var(--s); height: var(--s); flex: none; display: inline-block; border-radius: 50%; overflow: hidden; transition: filter .8s, opacity .8s; }
+.face { position: relative; width: var(--s); height: var(--s); flex: none; display: inline-block; border-radius: 50%; overflow: hidden; transition: filter .8s, opacity .8s; }
 .face svg { width: 100%; height: 100%; display: block; }
+.face-size-30 { --s: 30px; }
+.face-size-56 { --s: 56px; }
+.face-size-96 { --s: 96px; }
+.face-size-176 { --s: 176px; }
+.portrait-sprite { position: absolute; width: 300%; height: 300%; max-width: none; pointer-events: none; }
+.portrait-col-0 { left: 0; }
+.portrait-col-1 { left: -100%; }
+.portrait-col-2 { left: -200%; }
+.portrait-row-0 { top: 0; }
+.portrait-row-1 { top: -100%; }
+.portrait-row-2 { top: -200%; }
 .face.big { box-shadow: 0 10px 30px rgba(60, 40, 30, .15); }
 .face .eyes { transform-box: fill-box; transform-origin: center; animation: blink 5.5s infinite; }
 @keyframes blink { 0%, 95%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.12); } }
