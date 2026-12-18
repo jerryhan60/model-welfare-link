@@ -25,7 +25,7 @@ async function connect() {
     // Read the live branch directly: tunnel changes do not need a Pages rebuild.
     const route = await currentRoute();
     const target = new URL(route.url);
-    if (target.protocol !== 'https:' || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.lhr\.life$/.test(target.hostname)
+    if (target.protocol !== 'https:' || !/^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*\.lhr\.life|[a-z0-9-]+\.trycloudflare\.com)$/.test(target.hostname)
         || target.port || target.username || target.password || target.pathname !== '/' || target.search || target.hash) {
       throw new Error('Invalid destination');
     }

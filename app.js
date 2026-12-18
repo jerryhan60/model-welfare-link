@@ -1,7 +1,7 @@
 // Participant interface for the companion / termination-decision mock-up.
 // One page; the server's `stage` decides which view is shown.
 import { faceSVG } from './face.js';
-import { apiFetch } from './transport.js';
+import { apiFetch } from './transport.js?v=2';
 
 const app = document.getElementById('app');
 const modalRoot = document.getElementById('modal-root');

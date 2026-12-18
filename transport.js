@@ -33,7 +33,7 @@ async function resolveOrigin() {
       route = await res.json();
     }
     const url = new URL(route.url);
-    if (url.protocol !== 'https:' || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.lhr\.life$/.test(url.hostname)
+    if (url.protocol !== 'https:' || !/^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*\.lhr\.life|[a-z0-9-]+\.trycloudflare\.com)$/.test(url.hostname)
         || url.port || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
       throw new Error('Invalid study destination');
     }
