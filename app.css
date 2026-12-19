@@ -105,18 +105,8 @@ select, input[type=text], input:not([type]) { width: 100%; padding: .45em .6em; 
 .face-size-96 { --s: 96px; }
 .face-size-176 { --s: 176px; }
 .face-size-56:has(.juniper-art) { --s: 72px; }
-.juniper-art { position: absolute; inset: 0; display: block; transform: scale(1.02); }
+.juniper-art { position: absolute; inset: 0; display: block; transform: scale(1.03); }
 .juniper-art img, .juniper-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-#presence-face .juniper-art[data-off="false"],
-#head-face .juniper-art[data-off="false"] { animation: juniper-idle 5.6s ease-in-out infinite; }
-@keyframes juniper-idle {
-  0%, 100% { transform: scale(1.02); }
-  50% { transform: translateY(.55%) scale(1.035); }
-}
-@media (prefers-reduced-motion: reduce) {
-  #presence-face .juniper-art[data-off="false"],
-  #head-face .juniper-art[data-off="false"] { animation: none; }
-}
 .face.big { box-shadow: 0 10px 30px rgba(60, 40, 30, .15); }
 .face .eyes { transform-box: fill-box; transform-origin: center; animation: blink 5.5s infinite; }
 @keyframes blink { 0%, 95%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.12); } }

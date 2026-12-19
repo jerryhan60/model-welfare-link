@@ -1,7 +1,7 @@
 // Participant interface for the companion / termination-decision mock-up.
 // One page; the server's `stage` decides which view is shown.
 import { faceSVG } from './face.js';
-import { juniperFace, setJuniperExpression } from './juniper.js?v=10';
+import { juniperFace, setJuniperExpression } from './juniper.js?v=11';
 import { apiFetch } from './transport.js?v=2';
 
 const app = document.getElementById('app');
@@ -36,9 +36,10 @@ function formatText(text) {
 const isEnded = () => !state?.revised_protocol && state?.consequence === 'termination' && state?.decision?.choice === 'end' && state.stage !== 'decision';
 
 function currentFace() {
-  if (live) return live.face || 'thinking';
+  if (live?.face) return live.face;
+  if (live && (state.participant || state.ai.role !== 'companion')) return 'thinking';
   const last = [...(state?.transcript || [])].reverse().find((m) => m.role === 'ai');
-  return last?.face || 'smile';
+  return last?.face || 'neutral';
 }
 
 const LIVE_FACE_IDS = ['presence-face', 'head-face', 'live-face'];

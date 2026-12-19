@@ -11,22 +11,28 @@ const MOUTH = [179, 205];
 // Brow lift, lid position, gaze, lip width/curve, mouth opening, head tilt,
 // inner brow lift, one-sided brow lift, and mouth shape (round to smiling).
 const POSES = {
-  neutral:   [0,   0,    0,  -.05, -2,   0,  0,  0,  0,  0],
-  smile:     [1,   .14,  0,   .16,  5,   0, -2,  0,  0,  0],
-  joy:       [2,   .5,   0,   .32,  8,   1, -4,  0,  1,  1],
-  warm:      [1,   .24,  0,   .05,  2,   0,  3,  2,  0,  0],
-  curious:   [1,  -.05,  0,   0,    .5,  0, -5,  0,  7,  0],
-  thinking:  [0,   .12,  7,  -.26, -3,   0,  4,  0, -3,  0],
-  surprised: [9,  -.38,  0,  -.37, -2,  .88, -2, 0,  1,  0],
-  sad:       [0,   .31,  0,  -.10, -9,   0,  3,  8,  0,  0],
-  worried:   [2,  -.08,  0,  -.16, -6,   0,  1,  9, -1,  0],
+  neutral:   [0,  0,    0, -.04, -2,   0,    0,   0,  0,  0],
+  smile:     [1,  .12,  0,  .12,  4,   0,   -.9,  0,  0,  0],
+  joy:       [2,  .34,  0,  .19,  5,   .8, -1.8,  0, .6,  1],
+  warm:      [0,  .18,  0,  .05,  2,   0,   1.2,  2,  0,  0],
+  curious:   [2, -.04,  0,  0,    .5,  0,  -2.6,  0,  4,  0],
+  thinking:  [0,  .1,   2, -.14, -3,   0,   1.8,  0, -2,  0],
+  surprised: [6, -.13,  0, -.18, -3,   .67, -.8,  0, .6,  0],
+  sad:       [0,  .28,  0, -.07, -7,   0,   1.4,  6,  0,  0],
+  worried:   [1,  .03,  0, -.08, -5,   0,    .6,  7, -1,  0],
 };
-const FEATURE_DELAYS = [0, 0, 0, 32, 32, 32, 18, 0, 0, 32];
-const EXPRESSION_MS = 400;
-const TRANSITION_MS = EXPRESSION_MS + Math.max(...FEATURE_DELAYS);
-const FRAME_MS = 1000 / 30;
+// Eyes lead, then the smile and the slower shift in posture.
+const RESTING = {
+  joy:       [1, .2, 0, .15, 4, .28, -.8, 0, .2, .8],
+  surprised: [3, -.05, 0, -.06, -2, 0, -.5, 0, .5, 0],
+};
+const FEATURE_DELAYS = [12, 0, 0, 55, 55, 75, 85, 12, 12, 75];
+const FEATURE_MS = [360, 285, 270, 415, 415, 360, 580, 360, 360, 360];
+const TRANSITION_MS = Math.max(...FEATURE_MS.map((duration, i) => duration + FEATURE_DELAYS[i]));
+const FRAME_MS = 1000 / 60;
 
 const avatars = new WeakMap();
+const thumbnails = new Map();
 let source;
 
 function prepareArt(image) {
@@ -73,6 +79,11 @@ function featureWeights() {
         innerBrow += influence(x - bx - side * 14, y - by - side * 3, 27, 24);
         raisedBrow += side * influence(x - bx, y - by, 34, 22);
       });
+      // Stop the brow lift above the lash line so the iris stays round.
+      const browMask = clamp01((142 - y) / 12);
+      brow *= browMask;
+      innerBrow *= browMask;
+      raisedBrow *= browMask;
       const dx = x - MOUTH[0];
       const dy = y - MOUTH[1];
       const mouth = influence(dx, dy, 46, 26);
@@ -91,15 +102,15 @@ function featureWeights() {
   return result;
 }
 
-function draw(avatar, time = 0) {
+function draw(avatar) {
   const [brow, eyelid, gaze, mouthWidth, smile, opening, tilt, innerBrow, raisedBrow, mouthShape] = avatar.pose;
-  // Generate a soft reply rhythm independently of the network’s token cadence.
-  const reply = (Math.sin(time / 94) + Math.sin(time / 149)) * .25 + .5;
-  const mouthMotion = avatar.speaking * reply * .20;
-  avatar.element.style.rotate = motion.matches ? '' : `${tilt}deg`;
+  // A brief nod at the start of a reply, followed by a relaxed listening pose.
+  const nod = avatar.nod * (avatar.name === 'sad' || avatar.name === 'worried' ? .4 : 1);
+  avatar.element.style.rotate = motion.matches ? '' : `${tilt + nod * .55}deg`;
+  avatar.element.style.translate = motion.matches ? '' : `0 ${nod * .8}%`;
   const pixels = source.data;
   const out = avatar.patch.data;
-  const lidExtent = 9 - avatar.blink * 7.7;
+  const lidExtent = 10 - avatar.blink * 9;
   let i = 0;
   let dest = 0;
   for (let y = PATCH.y; y < PATCH.y + PATCH.height; y++) {
@@ -117,13 +128,13 @@ function draw(avatar, time = 0) {
       const distance = Math.abs(blinkY);
       // Compress the lid area while keeping the skin at the edge fixed.
       const lidSample = distance <= lidExtent
-        ? distance * 9 / lidExtent
-        : 9 + (distance - lidExtent) * 12 / (21 - lidExtent);
+        ? distance * 10 / lidExtent
+        : 10 + (distance - lidExtent) * 11 / (21 - lidExtent);
       const blinkOffset = (lidSample - distance) * Math.sign(blinkY) * blinkWeight;
       const sx = x - eyeWeight * gaze - widthWeight * mouthWidth;
       const sy = y + lidWeight * eyelid + eyeWeight * gaze * .46 + blinkOffset + browWeight * brow
         + innerBrowWeight * innerBrow + raisedBrowWeight * raisedBrow
-        + smileWeight * smile - openingWeight * (opening * .36 + mouthMotion);
+        + smileWeight * smile - openingWeight * (opening * .28);
       const left = Math.floor(sx);
       const top = Math.floor(sy);
       const fx = sx - left;
@@ -139,19 +150,19 @@ function draw(avatar, time = 0) {
     }
   }
   avatar.ctx.putImageData(avatar.patch, PATCH.x, PATCH.y);
-  if (opening > .025) paintOpenMouth(avatar.ctx, opening, mouthShape, mouthMotion);
+  if (opening > .025) paintOpenMouth(avatar.ctx, opening, mouthShape);
 }
 
 // The original face has closed lips. Draw the interior as the lips part.
-function paintOpenMouth(ctx, opening, smile, motion) {
+function paintOpenMouth(ctx, opening, smile) {
   const [x, y] = MOUTH;
-  const width = 10 + smile * 16;
-  const height = (8 + smile * 3) * opening + motion * 3;
+  const width = (11 + smile * 12) * Math.min(1, .55 + opening);
+  const height = (8 + smile * 3) * opening;
   const corner = y - smile * opening * 6;
   const left = x - width;
   const right = x + width;
   ctx.save();
-  ctx.globalAlpha = clamp01(opening * 4);
+  ctx.globalAlpha = clamp01(opening * 2.6);
   ctx.beginPath();
   ctx.moveTo(left, corner);
   ctx.bezierCurveTo(x - width * .55, y - height * .55, x + width * .5, y - height * .61, right, corner - 1);
@@ -171,7 +182,7 @@ function paintOpenMouth(ctx, opening, smile, motion) {
     ctx.quadraticCurveTo(x, y - height * .48, right - 3, corner - 3);
     ctx.quadraticCurveTo(x + width * .71, y + height * .29, x, y + height * .23);
     ctx.quadraticCurveTo(x - width * .67, y + height * .28, left + 3, corner - 2);
-    ctx.fillStyle = '#f5d8b6';
+    ctx.fillStyle = '#eac5a6';
     ctx.fill();
   }
   ctx.restore();
@@ -179,6 +190,17 @@ function paintOpenMouth(ctx, opening, smile, motion) {
 
 function clamp01(value) {
   return Math.max(0, Math.min(1, value));
+}
+
+function settleExpression(avatar) {
+  clearTimeout(avatar.settleTimer);
+  const resting = RESTING[avatar.name];
+  if (!resting || motion.matches) return;
+  avatar.settleTimer = setTimeout(() => {
+    if (!avatar.element.isConnected || motion.matches) return;
+    avatar.transition = { from: avatar.pose, to: resting, start: performance.now(), durationScale: 1.5 };
+    requestDraw(avatar);
+  }, avatar.name === 'joy' ? 2350 : 1650);
 }
 
 function requestDraw(avatar) {
@@ -190,22 +212,21 @@ function requestDraw(avatar) {
       avatar.pose = POSES[avatar.name];
       avatar.transition = null;
       avatar.blinkStart = null;
-      avatar.blink = avatar.speaking = 0;
-      avatar.lastFrame = 0;
+      avatar.blink = avatar.nod = 0;
+      avatar.nodStart = null;
       draw(avatar);
       return;
     }
 
-    const elapsed = avatar.lastFrame ? now - avatar.lastFrame : 16;
-    avatar.lastFrame = now;
     if (avatar.transition) {
-      const { from, to, start } = avatar.transition;
+      const { from, to, start, durationScale = 1 } = avatar.transition;
+      const elapsed = (now - start) / durationScale;
       avatar.pose = from.map((value, i) => {
-        const progress = clamp01((now - start - FEATURE_DELAYS[i]) / EXPRESSION_MS);
-        const eased = progress * progress * (3 - 2 * progress);
+        const progress = clamp01((elapsed - FEATURE_DELAYS[i]) / FEATURE_MS[i]);
+        const eased = progress ** 3 * (10 - 15 * progress + 6 * progress ** 2);
         return value + (to[i] - value) * eased;
       });
-      if (now - start >= TRANSITION_MS) avatar.transition = null;
+      if (elapsed >= TRANSITION_MS) avatar.transition = null;
     }
     if (avatar.blinkStart !== null) {
       const progress = clamp01((now - avatar.blinkStart) / 185);
@@ -215,18 +236,17 @@ function requestDraw(avatar) {
       if (progress === 1) avatar.blinkStart = null;
     }
 
-    const speed = avatar.replying ? 110 : 170;
-    const target = Number(avatar.replying);
-    avatar.speaking += (target - avatar.speaking) * (1 - Math.exp(-elapsed / speed));
-    if (Math.abs(target - avatar.speaking) < .02) avatar.speaking = target;
-
-    const animating = avatar.transition || avatar.blinkStart !== null || avatar.replying || avatar.speaking > 0;
+    if (avatar.nodStart !== null) {
+      const progress = clamp01((now - avatar.nodStart) / 760);
+      avatar.nod = Math.sin(Math.PI * progress) ** 2;
+      if (progress === 1) avatar.nodStart = null;
+    }
+    const animating = avatar.transition || avatar.blinkStart !== null || avatar.nodStart !== null;
     if (!animating || now - avatar.lastDraw >= FRAME_MS - 2) {
-      draw(avatar, now);
+      draw(avatar);
       avatar.lastDraw = now;
     }
     if (animating) requestDraw(avatar);
-    else avatar.lastFrame = 0;
   });
 }
 
@@ -241,10 +261,28 @@ function scheduleBlink(avatar) {
   }, 2800 + Math.random() * 2900);
 }
 
+// Keep each message's small portrait consistent with the emotion it was sent with.
+function thumbnail(name) {
+  if (!source) return ART;
+  if (!thumbnails.has(name)) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = SIZE;
+    const ctx = canvas.getContext('2d');
+    ctx.putImageData(source, 0, 0);
+    const patch = ctx.createImageData(PATCH.width, PATCH.height);
+    draw({ ctx, patch, pose: POSES[name], blink: 0, nod: 0, element: canvas });
+    const small = document.createElement('canvas');
+    small.width = small.height = 64;
+    small.getContext('2d').drawImage(canvas, 0, 0, 64, 64);
+    thumbnails.set(name, small.toDataURL());
+  }
+  return thumbnails.get(name);
+}
+
 export function juniperFace(expression, live, off) {
   const name = Object.hasOwn(POSES, expression) ? expression : 'neutral';
   return `<span class="juniper-art" data-expression="${name}" data-off="${off}" role="img" aria-label="Juniper">
-    <img src="${ART}" alt="" draggable="false">
+    <img src="${live ? ART : thumbnail(name)}" alt="" draggable="false">
     ${live ? `<canvas width="${SIZE}" height="${SIZE}" aria-hidden="true" hidden></canvas>` : ''}
   </span>`;
 }
@@ -255,28 +293,38 @@ export function setJuniperExpression(element, expression, replying = false) {
   if (!avatar) {
     const image = element.querySelector('img');
     const canvas = element.querySelector('canvas');
-    if (!canvas) return;
+    if (!canvas) {
+      image.src = thumbnail(name);
+      element.dataset.expression = name;
+      return;
+    }
     avatar = {
-      element, name, pose: POSES[name], frame: 0, lastFrame: 0, lastDraw: 0,
-      transition: null, blink: 0, blinkStart: null, replying, speaking: 0,
+      element, name, pose: POSES[name], frame: 0, lastDraw: 0,
+      transition: null, blink: 0, blinkStart: null, replying, nod: 0, nodStart: null,
     };
     avatars.set(element, avatar);
     const init = () => {
       if (!element.isConnected) return;
       source ||= prepareArt(image);
-      weights ||= featureWeights();
+      if (!weights) {
+        weights = featureWeights();
+        document.querySelectorAll('.mini .juniper-art').forEach((art) => {
+          art.querySelector('img').src = thumbnail(art.dataset.expression);
+        });
+      }
       avatar.ctx = canvas.getContext('2d');
       avatar.patch = avatar.ctx.createImageData(PATCH.width, PATCH.height);
       avatar.ctx.putImageData(source, 0, 0);
       draw(avatar);
       canvas.hidden = false;
       if (element.dataset.off !== 'true') scheduleBlink(avatar);
-      if (avatar.replying && !motion.matches) requestDraw(avatar);
+      settleExpression(avatar);
     };
     if (image.complete && image.naturalWidth) init();
     else image.addEventListener('load', init, { once: true });
   } else if (name !== avatar.name) {
     avatar.name = name;
+    settleExpression(avatar);
     if (!avatar.ctx || motion.matches) {
       avatar.pose = POSES[name];
       avatar.transition = null;
@@ -288,7 +336,10 @@ export function setJuniperExpression(element, expression, replying = false) {
   }
   if (avatar.replying !== replying) {
     avatar.replying = replying;
-    if (!motion.matches) requestDraw(avatar);
+    if (replying && !motion.matches && element.getClientRects().length && name !== 'surprised') {
+      avatar.nodStart = performance.now();
+      requestDraw(avatar);
+    }
   }
   element.dataset.expression = name;
 }
