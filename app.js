@@ -1,6 +1,7 @@
 // Participant interface for the companion / termination-decision mock-up.
 // One page; the server's `stage` decides which view is shown.
 import { faceSVG } from './face.js';
+import { juniperFace, setJuniperExpression } from './juniper.js?v=8';
 import { apiFetch } from './transport.js?v=2';
 
 const app = document.getElementById('app');
@@ -40,29 +41,43 @@ function currentFace() {
   return last?.face || 'smile';
 }
 
-const portraitExpressions = ['neutral', 'smile', 'joy', 'warm', 'curious', 'thinking', 'surprised', 'sad', 'worried'];
-
-function faceContent(expression) {
-  const illustration = faceSVG(expression, { role: state.ai.role, off: isEnded() });
-  if (!state.ai.portrait) return illustration;
-  const frame = Math.max(0, portraitExpressions.indexOf(expression));
-  const column = frame % 3;
-  const row = Math.floor(frame / 3);
-  return `${illustration}<img class="portrait-sprite portrait-col-${column} portrait-row-${row}" src="./juniper-portrait.jpg" alt="" draggable="false">`;
-}
+const LIVE_FACE_IDS = ['presence-face', 'head-face', 'live-face'];
 
 function face(expression, size, cls = '', id = '') {
   if (!state?.ai.avatar) return '';
-  return `<span class="face face-size-${size} ${cls}" ${id ? `id="${id}"` : ''}>${faceContent(expression)}</span>`;
+  const off = isEnded();
+  const role = state.ai.role;
+  const art = role === 'companion' && !state.participant
+    ? juniperFace(expression, id === 'presence-face' || id === 'head-face', off)
+    : faceSVG(expression, { role, off });
+  return `<span class="face face-size-${size} ${cls}" ${id ? `id="${id}"` : ''}>${art}</span>`;
 }
 
 function repaintFaces() {
-  for (const id of ['presence-face', 'head-face', 'live-face']) {
+  for (const id of LIVE_FACE_IDS) {
     const el = document.getElementById(id);
     if (!el) continue;
-    el.innerHTML = faceContent(currentFace());
-    if (!state.ai.portrait) {
+    const art = el.querySelector('.juniper-art');
+    if (art) {
+      setJuniperExpression(art, currentFace());
+    } else {
+      el.innerHTML = faceSVG(currentFace(), { role: state.ai.role, off: isEnded() });
       el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+    }
+  }
+}
+
+// Reuse the animated portrait across view renders so a reply can finish its transition.
+function restoreLiveFaces(previousFaces) {
+  for (const { id, art } of previousFaces) {
+    const next = document.querySelector(`#${id} .juniper-art`);
+    if (!next) continue;
+    const expression = next.dataset.expression;
+    if (art && art.dataset.off === next.dataset.off) {
+      next.replaceWith(art);
+      setJuniperExpression(art, expression);
+    } else {
+      setJuniperExpression(next, expression);
     }
   }
 }
@@ -159,8 +174,12 @@ const liveBubble = () => `<div class="bubble ${live.text ? '' : 'typing'}" id="l
 function render() {
   clearInterval(tick); tick = null;
   if (!state) return renderSetup();
+  const previousFaces = LIVE_FACE_IDS.map((id) => ({
+    id, art: document.querySelector(`#${id} .juniper-art`),
+  }));
   ({ welcome: renderWelcome, chat: renderChat, decision: renderDecision, quality_check: renderQualityCheck,
      outcome: renderDecision, survey: renderSurvey, debrief: renderDebrief })[state.stage]();
+  restoreLiveFaces(previousFaces);
   app.insertAdjacentHTML('beforeend', badge());
   bindBadge();
 }
@@ -626,4 +645,3 @@ async function boot() {
   }
 }
 boot();
-
