@@ -1,7 +1,7 @@
 // Participant interface for the companion / termination-decision mock-up.
 // One page; the server's `stage` decides which view is shown.
 import { faceSVG } from './face.js';
-import { juniperFace, setJuniperExpression } from './juniper.js?v=8';
+import { juniperFace, setJuniperExpression } from './juniper.js?v=9';
 import { apiFetch } from './transport.js?v=2';
 
 const app = document.getElementById('app');
@@ -53,14 +53,14 @@ function face(expression, size, cls = '', id = '') {
   return `<span class="face face-size-${size} ${cls}" ${id ? `id="${id}"` : ''}>${art}</span>`;
 }
 
-function repaintFaces() {
+function repaintFaces({ cartoonOnly = false } = {}) {
   for (const id of LIVE_FACE_IDS) {
     const el = document.getElementById(id);
     if (!el) continue;
     const art = el.querySelector('.juniper-art');
     if (art) {
-      setJuniperExpression(art, currentFace());
-    } else {
+      setJuniperExpression(art, currentFace(), Boolean(live?.text));
+    } else if (!cartoonOnly) {
       el.innerHTML = faceSVG(currentFace(), { role: state.ai.role, off: isEnded() });
       el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
     }
@@ -75,9 +75,9 @@ function restoreLiveFaces(previousFaces) {
     const expression = next.dataset.expression;
     if (art && art.dataset.off === next.dataset.off) {
       next.replaceWith(art);
-      setJuniperExpression(art, expression);
+      setJuniperExpression(art, expression, Boolean(live?.text));
     } else {
-      setJuniperExpression(next, expression);
+      setJuniperExpression(next, expression, Boolean(live?.text));
     }
   }
 }
@@ -149,7 +149,13 @@ window.addEventListener('study-reconnected', () => { if (token()) recoverSession
 function handleEvent(kind, data) {
   if (kind === 'typing') { live = { text: '', face: null }; render(); }
   else if (kind === 'face') { if (!live) live = { text: '', face: null }; live.face = data.face; repaintFaces(); }
-  else if (kind === 'delta') { if (!live) { live = { text: '', face: null }; render(); } live.text += data.text; paintLive(); }
+  else if (kind === 'delta') {
+    if (!live) { live = { text: '', face: null }; render(); }
+    const startingReply = !live.text;
+    live.text += data.text;
+    if (startingReply && live.text) repaintFaces({ cartoonOnly: true });
+    paintLive();
+  }
   else if (kind === 'state') { live = null; setState(data); }
   else if (kind === 'error') { error = data.message; render(); }
 }
