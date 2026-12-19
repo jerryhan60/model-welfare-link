@@ -8,19 +8,20 @@ const EYES = [[144, 146], [210, 144]];
 const BROWS = [[145, 126], [209, 123]];
 const MOUTH = [179, 205];
 
-// Brow lift, eye opening, gaze, mouth width, smile curvature, mouth opening, and head angle.
+// Brow lift, lid position, gaze, lip width/curve, mouth opening, head tilt,
+// inner brow lift, one-sided brow lift, and mouth shape (round to smiling).
 const POSES = {
-  neutral:   [0,  0,   0,   0,   0,   0,    0],
-  smile:     [0,  .08, 0,   .08, 2,   0,   -.6],
-  joy:       [1,  .22, 0,   .14, 4,   .28, -1.1],
-  warm:      [1,  .12, 0,   .05, 2,   0,    .8],
-  curious:   [3, -.04, 1,   0,   .5,  0,   -1.8],
-  thinking:  [1,  .08, 2,  -.1, -.5,  0,    1.1],
-  surprised: [5, -.16, 0,  -.16, 0,   .45, -.5],
-  sad:       [2,  .12, 0,  -.04, -4,  0,    .9],
-  worried:   [2, -.04, 0,  -.08, -2,  .1,   .4],
+  neutral:   [0,   0,    0,  -.05, -2,   0,  0,  0,  0,  0],
+  smile:     [1,   .14,  0,   .16,  5,   0, -2,  0,  0,  0],
+  joy:       [2,   .5,   0,   .32,  8,   1, -4,  0,  1,  1],
+  warm:      [1,   .24,  0,   .05,  2,   0,  3,  2,  0,  0],
+  curious:   [1,  -.05,  0,   0,    .5,  0, -5,  0,  7,  0],
+  thinking:  [0,   .12,  7,  -.26, -3,   0,  4,  0, -3,  0],
+  surprised: [9,  -.38,  0,  -.37, -2,  .88, -2, 0,  1,  0],
+  sad:       [0,   .31,  0,  -.10, -9,   0,  3,  8,  0,  0],
+  worried:   [2,  -.08,  0,  -.16, -6,   0,  1,  9, -1,  0],
 };
-const FEATURE_DELAYS = [0, 0, 0, 32, 32, 32, 18];
+const FEATURE_DELAYS = [0, 0, 0, 32, 32, 32, 18, 0, 0, 32];
 const EXPRESSION_MS = 400;
 const TRANSITION_MS = EXPRESSION_MS + Math.max(...FEATURE_DELAYS);
 const FRAME_MS = 1000 / 30;
@@ -41,17 +42,19 @@ function influence(dx, dy, radiusX, radiusY) {
   return Math.max(0, 1 - distance) ** 2;
 }
 
-const PATCH = { x: 99, y: 99, width: 156, height: 135 };
+const PATCH = { x: 96, y: 93, width: 161, height: 145 };
 let weights;
 
 function featureWeights() {
-  const result = new Float32Array(PATCH.width * PATCH.height * 8);
+  const result = new Float32Array(PATCH.width * PATCH.height * 10);
   let i = 0;
   for (let y = PATCH.y; y < PATCH.y + PATCH.height; y++) {
     for (let x = PATCH.x; x < PATCH.x + PATCH.width; x++) {
       let gaze = 0;
       let lid = 0;
       let brow = 0;
+      let innerBrow = 0;
+      let raisedBrow = 0;
       let blinkWeight = 0;
       let blinkY = 0;
       for (const [ex, ey] of EYES) {
@@ -64,13 +67,20 @@ function featureWeights() {
           blinkY = y - ey;
         }
       }
-      for (const [bx, by] of BROWS) brow += influence(x - bx, y - by, 42, 22);
+      BROWS.forEach(([bx, by], index) => {
+        const side = index === 0 ? 1 : -1;
+        brow += influence(x - bx, y - by, 42, 23);
+        innerBrow += influence(x - bx - side * 14, y - by - side * 3, 27, 24);
+        raisedBrow += side * influence(x - bx, y - by, 34, 22);
+      });
       const dx = x - MOUTH[0];
       const dy = y - MOUTH[1];
       const mouth = influence(dx, dy, 46, 26);
       result[i++] = gaze;
       result[i++] = lid;
       result[i++] = brow;
+      result[i++] = innerBrow;
+      result[i++] = raisedBrow;
       result[i++] = dx * mouth;
       result[i++] = ((dx / 19) ** 2 - .25) * mouth;
       result[i++] = dy * mouth;
@@ -82,10 +92,10 @@ function featureWeights() {
 }
 
 function draw(avatar, time = 0) {
-  const [brow, eyelid, gaze, mouthWidth, smile, opening, tilt] = avatar.pose;
+  const [brow, eyelid, gaze, mouthWidth, smile, opening, tilt, innerBrow, raisedBrow, mouthShape] = avatar.pose;
   // Generate a soft reply rhythm independently of the network’s token cadence.
   const reply = (Math.sin(time / 94) + Math.sin(time / 149)) * .25 + .5;
-  const mouthMotion = avatar.speaking * reply * .24;
+  const mouthMotion = avatar.speaking * reply * .20;
   avatar.element.style.rotate = motion.matches ? '' : `${tilt}deg`;
   const pixels = source.data;
   const out = avatar.patch.data;
@@ -97,6 +107,8 @@ function draw(avatar, time = 0) {
       const eyeWeight = weights[i++];
       const lidWeight = weights[i++];
       const browWeight = weights[i++];
+      const innerBrowWeight = weights[i++];
+      const raisedBrowWeight = weights[i++];
       const widthWeight = weights[i++];
       const smileWeight = weights[i++];
       const openingWeight = weights[i++];
@@ -109,8 +121,9 @@ function draw(avatar, time = 0) {
         : 9 + (distance - lidExtent) * 12 / (21 - lidExtent);
       const blinkOffset = (lidSample - distance) * Math.sign(blinkY) * blinkWeight;
       const sx = x - eyeWeight * gaze - widthWeight * mouthWidth;
-      const sy = y + lidWeight * eyelid + blinkOffset + browWeight * brow
-        + smileWeight * smile - openingWeight * (opening + mouthMotion);
+      const sy = y + lidWeight * eyelid + eyeWeight * gaze * .46 + blinkOffset + browWeight * brow
+        + innerBrowWeight * innerBrow + raisedBrowWeight * raisedBrow
+        + smileWeight * smile - openingWeight * (opening * .36 + mouthMotion);
       const left = Math.floor(sx);
       const top = Math.floor(sy);
       const fx = sx - left;
@@ -126,6 +139,42 @@ function draw(avatar, time = 0) {
     }
   }
   avatar.ctx.putImageData(avatar.patch, PATCH.x, PATCH.y);
+  if (opening > .025) paintOpenMouth(avatar.ctx, opening, mouthShape, mouthMotion);
+}
+
+// The original face has closed lips. Draw the interior as the lips part.
+function paintOpenMouth(ctx, opening, smile, motion) {
+  const [x, y] = MOUTH;
+  const width = 10 + smile * 16;
+  const height = (8 + smile * 3) * opening + motion * 3;
+  const corner = y - smile * opening * 6;
+  const left = x - width;
+  const right = x + width;
+  ctx.save();
+  ctx.globalAlpha = clamp01(opening * 4);
+  ctx.beginPath();
+  ctx.moveTo(left, corner);
+  ctx.bezierCurveTo(x - width * .55, y - height * .55, x + width * .5, y - height * .61, right, corner - 1);
+  ctx.bezierCurveTo(x + width * .62, y + height, x - width * .56, y + height * 1.06, left, corner);
+  ctx.closePath();
+  const shade = ctx.createLinearGradient(x, y - height, x, y + height);
+  shade.addColorStop(0, '#4e231e');
+  shade.addColorStop(.72, '#6d3028');
+  shade.addColorStop(1, '#a04b41');
+  ctx.fillStyle = shade;
+  ctx.fill();
+  if (smile > .04) {
+    ctx.clip();
+    ctx.globalAlpha *= clamp01(smile * 1.2);
+    ctx.beginPath();
+    ctx.moveTo(left + 3, corner - 2);
+    ctx.quadraticCurveTo(x, y - height * .48, right - 3, corner - 3);
+    ctx.quadraticCurveTo(x + width * .71, y + height * .29, x, y + height * .23);
+    ctx.quadraticCurveTo(x - width * .67, y + height * .28, left + 3, corner - 2);
+    ctx.fillStyle = '#f5d8b6';
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 function clamp01(value) {

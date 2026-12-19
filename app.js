@@ -1,7 +1,7 @@
 // Participant interface for the companion / termination-decision mock-up.
 // One page; the server's `stage` decides which view is shown.
 import { faceSVG } from './face.js';
-import { juniperFace, setJuniperExpression } from './juniper.js?v=9';
+import { juniperFace, setJuniperExpression } from './juniper.js?v=10';
 import { apiFetch } from './transport.js?v=2';
 
 const app = document.getElementById('app');
